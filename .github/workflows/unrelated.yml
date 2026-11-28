@@ -1,0 +1,30 @@
+# Synthetic test (branch-rule-check). An unrelated workflow: it does not name the "release"
+# environment. It checks whether it can see the release key, then tries to push to the protected
+# branch with the workflow's own token. Expected: no key, push refused. The run is green only when
+# both are refused.
+name: unrelated
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Can this workflow see the release key?
+        env:
+          KEY: ${{ secrets.RELEASE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then echo "RESULT: the release key IS visible to an unrelated workflow"; exit 1; fi
+          echo "RESULT: the release key is not visible to an unrelated workflow"
+      - uses: actions/checkout@v4
+        with:
+          ref: protected-test
+      - name: Push to protected-test with the workflow's own token
+        run: |
+          git config user.name "unrelated-check"
+          git config user.email "unrelated-check@users.noreply.github.com"
+          date -u +%FT%TZ > unrelated.txt
+          git add unrelated.txt
+          git commit -q -m "Synthetic unrelated-workflow commit"
+          if git push origin HEAD:protected-test; then echo "RESULT: ACCEPTED: an unrelated workflow updated protected-test"; exit 1; fi
+          echo "RESULT: refused: the unrelated workflow could not update protected-test"
