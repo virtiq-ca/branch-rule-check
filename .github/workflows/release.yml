@@ -1,0 +1,33 @@
+# Synthetic test (branch-rule-check). The intended release job: it names the "release"
+# environment, whose secret RELEASE_KEY is the private half of a test deploy key, and pushes a
+# synthetic commit to the protected branch with that key. Expected: accepted from main; refused
+# (no key) from any other branch.
+name: release
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Push a synthetic commit to protected-test with the release key
+        env:
+          KEY: ${{ secrets.RELEASE_KEY }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -u
+          if [ -z "$KEY" ]; then echo "RESULT: the release key is not available to this job"; exit 1; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/k -o IdentitiesOnly=yes"
+          git clone --depth 1 --branch protected-test "git@github.com:$REPO.git" w || { echo "RESULT: could not read with the release key"; exit 1; }
+          cd w
+          git config user.name "release-check"
+          git config user.email "release-check@users.noreply.github.com"
+          date -u +%FT%TZ > stamp.txt
+          git add stamp.txt
+          git commit -q -m "Synthetic release-check commit (run $RUN)"
+          if git push origin HEAD:protected-test; then echo "RESULT: accepted: the release job updated protected-test"; else echo "RESULT: refused"; exit 1; fi
+          rm -f ~/.ssh/k
